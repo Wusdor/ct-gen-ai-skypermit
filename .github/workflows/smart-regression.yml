@@ -1,0 +1,90 @@
+name: Smart regression
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+  pull-requests: write
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  regression:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      BASE_URL: https://skypermit.vercel.app/api/v1
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Diff PR
+        run: |
+          git diff --name-only origin/${{ github.base_ref }}...HEAD > changed.txt
+          git diff origin/${{ github.base_ref }}...HEAD > pr.diff
+
+      - name: Папки колекції з Postman
+        env:
+          POSTMAN_API_KEY: ${{ secrets.POSTMAN_API_KEY }}
+        run: |
+          echo "COLLECTION_UID: '${{ vars.COLLECTION_UID }}'"
+          curl -s -H "X-Api-Key: $POSTMAN_API_KEY" \
+            "https://api.getpostman.com/collections/${{ vars.COLLECTION_UID }}" > collection.json
+          if ! jq -e '.collection' collection.json > /dev/null; then
+            echo "Postman API не повернув колекцію. Відповідь:"
+            jq . collection.json || cat collection.json
+            exit 1
+          fi
+          jq -r '.collection.item[].name' collection.json > folders.txt
+          echo "Папки:"; cat folders.txt
+
+      - name: Скрипт-мапінг
+        run: |
+          node qa/scripts/select-regression.mjs < changed.txt > by-script.txt
+          cat by-script.txt
+
+      - name: LLM-селектор
+        env:
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+        run: |
+          npm install -g @anthropic-ai/claude-code
+          node qa/scripts/build-context.mjs collection.json pr.diff > "$RUNNER_TEMP/context.txt"
+          cd "$RUNNER_TEMP"
+          claude -p "$(cat "$GITHUB_WORKSPACE/qa/llm-selector/prompt.md")" \
+            --model sonnet --max-turns 4 --tools "" \
+            --output-format json --json-schema "$(cat "$GITHUB_WORKSPACE/qa/llm-selector/schema.json")" \
+            < context.txt > llm-out.json 2> llm-error.txt || { echo "claude завершився з помилкою:"; cat llm-error.txt; }
+          cd "$GITHUB_WORKSPACE"
+          node qa/scripts/parse-llm.mjs "$RUNNER_TEMP/llm-out.json" folders.txt
+
+      - name: Postman CLI — запуск вибраних папок
+        env:
+          POSTMAN_API_KEY: ${{ secrets.POSTMAN_API_KEY }}
+        run: |
+          curl -o- "https://dl-cli.pstmn.io/install/linux64.sh" | sh
+          postman login --with-api-key "$POSTMAN_API_KEY"
+          sort -u by-script.txt by-llm.txt | grep -Fx -f folders.txt | grep -vx '00 Setup' > selected.txt || true
+          echo "Немає в колекції (пропускаю):"; sort -u by-script.txt by-llm.txt | grep -vFx -f folders.txt || true
+          args=(-i "00 Setup")
+          while IFS= read -r f; do args+=(-i "$f"); done < selected.txt
+          echo "Запускаю: ${args[*]}"
+          postman collection run ${{ vars.COLLECTION_UID }} -e ${{ vars.ENVIRONMENT_UID }} \
+            --env-var "baseUrl=$BASE_URL" "${args[@]}" | tee run.txt
+
+      - name: Коментар у PR
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          {
+            echo "### Smart regression"
+            echo "**Скрипт-мапінг:**"; if [ -s by-script.txt ]; then cat by-script.txt; else echo "нічого не вибрав"; fi; echo
+            echo "**LLM-селектор:**"; echo; cat llm.md 2>/dev/null || echo "не запускався"; echo
+            echo "> ℹ️ Postman запускався на $BASE_URL, а не на коді цього PR. Зелений результат не підтверджує саму зміну."; echo
+            echo "**Результат Postman:**"; echo '```'; tail -40 run.txt 2>/dev/null || echo "не запускався"; echo '```'
+          } > comment.md
+          gh pr comment ${{ github.event.pull_request.number }} --body-file comment.md
