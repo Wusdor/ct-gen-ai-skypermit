@@ -7,7 +7,7 @@ const [answerPath, foldersPath] = process.argv.slice(2)
 const known = readFileSync(foldersPath, 'utf8').split('\n').filter(Boolean)
 
 const norm = (s) => String(s).toLowerCase().replace(/[—–-]/g, '-').replace(/[*`_]/g, '').replace(/\s+/g, ' ').trim()
-const text = (s) => String(s ?? '').replace(/\s+/g, ' ').replace(/[|<>]/g, ' ').replace(/@/g, '@\u200b').trim().slice(0, 400)
+const text = (s) => String(s ?? '').replace(/\s+/g, ' ').replace(/[|<>]/g, ' ').replace(/@/g, '@\u200b').trim().replace(/[.;\s]+$/, '').slice(0, 400)
 
 function runAll(reason) {
   writeFileSync('by-llm.txt', known.join('\n') + '\n')
@@ -41,9 +41,15 @@ for (const { name, reason } of answer.folders) {
   if (match !== '00 Setup') picked.set(match, reason)
 }
 
+// Папка, куди LLM радить додати тест, зачеплена за визначенням: додаємо, навіть якщо модель її не вибрала.
+for (const { folder } of answer.missing_tests) {
+  const match = known.find((name) => norm(name) === norm(folder))
+  if (match && match !== '00 Setup' && !picked.has(match)) picked.set(match, 'модель не вибрала папку, але радить додати сюди тест')
+}
+
 const md = []
 if (picked.size) for (const [name, reason] of picked) md.push(`- **${name}**: ${text(reason)}`)
-else md.push('API не зачеплено, додаткових папок немає.')
+else md.push('Папок не вибрано.')
 
 md.push('', '**Яких тестів бракує (порада LLM, перевірити вручну):**')
 if (answer.missing_tests.length) {
