@@ -1,27 +1,91 @@
 {
-  "app/api/v1/auth/login/route.ts": ["02 Auth & session"],
-  "app/api/v1/auth/logout/route.ts": ["02 Auth & session"],
-  "app/api/v1/auth/me/route.ts": ["02 Auth & session"],
-  "app/api/v1/operators/route.ts": ["03 Operators"],
-  "app/api/v1/operators/[id]/route.ts": ["03 Operators"],
-  "app/api/v1/pilots/route.ts": ["04 Pilots"],
-  "app/api/v1/pilots/[id]/route.ts": ["04 Pilots"],
-  "app/api/v1/aircraft/route.ts": ["05 Aircraft"],
-  "app/api/v1/aircraft/[id]/route.ts": ["05 Aircraft"],
-  "app/api/v1/zones/route.ts": ["06 Zones"],
-  "app/api/v1/zones/[code]/route.ts": ["06 Zones"],
-  "app/api/v1/flight-requests/route.ts": ["07 Flight requests — create, read, list"],
-  "app/api/v1/flight-requests/[id]/route.ts": ["07 Flight requests — create, read, list"],
-  "app/api/v1/flight-requests/[id]/validate/route.ts": ["08 Flight requests — validate & submit"],
-  "app/api/v1/flight-requests/[id]/submit/route.ts": ["08 Flight requests — validate & submit"],
-  "app/api/v1/flight-requests/[id]/approve/route.ts": ["09 Reviewer — approve & reject"],
-  "app/api/v1/flight-requests/[id]/reject/route.ts": ["09 Reviewer — approve & reject"],
-  "app/api/v1/flight-requests/[id]/cancel/route.ts": ["12 Flight requests — cancel"],
-  "lib/gates/pipeline.ts": ["08 Flight requests — validate & submit"],
-  "lib/gates/pilot-gate.ts": ["08 Flight requests — validate & submit"],
-  "lib/gates/aircraft-gate.ts": ["08 Flight requests — validate & submit"],
-  "lib/gates/zone-gate.ts": ["08 Flight requests — validate & submit"],
-  "lib/gates/time-window-gate.ts": ["08 Flight requests — validate & submit"],
-  "lib/state-machine.ts": ["08 Flight requests — validate & submit", "09 Reviewer — approve & reject", "12 Flight requests — cancel"],
-  "lib/auth.ts": ["02 Auth & session", "10 Reviewer — cross-operator reads", "11 Unauthenticated access", "13 Cross-operator access"]
+  "folders": {
+    "00 Setup": {
+      "checks": "Реєстрація оператора A, вибір зони, реєстрація пілота і літака. Запускається завжди, вибирати не треба.",
+      "data": "Оператор L1; активна зона OPEN рівня L1 без curfew; пілот R_BASIC, сертифікований 30 днів тому; маса літака підбирається під дозволену категорію зони (500, 2000, 8000 або 20000 г)."
+    },
+    "02 Auth & session": {
+      "checks": "Логін, логаут, /auth/me. Відмови: пароль з 7 символів, реєстрація без national_id, невірний пароль, логін без пароля.",
+      "data": "Лише оператор A."
+    },
+    "03 Operators": {
+      "checks": "Оператор читає власний профіль. Більше нічого.",
+      "data": "Лише оператор A, рівень L1."
+    },
+    "04 Pilots": {
+      "checks": "Реєстрація, список і читання пілота; currency_status CURRENT і LAPSED. Відмови: без rating, невідомий id.",
+      "data": "Граничні дати сертифікації не перевіряються."
+    },
+    "05 Aircraft": {
+      "checks": "Реєстрація, список і читання літака; weight_band за масою. Відмови: маса 0 г, невідомий id.",
+      "data": "Маси з перевіркою категорії: 900 г (C0), 901 г (C1), 30000 г (C3). Інші межі категорій не перевіряються."
+    },
+    "06 Zones": {
+      "checks": "Список зон, читання зони за кодом, невідомий код.",
+      "data": "Лише читання довідника."
+    },
+    "07 Flight requests — create, read, list": {
+      "checks": "Створення чернетки, читання, фільтри списку (state, zone_code, from/to). Відмови валідації полів: без zone_code, висота 0, невідомі зона і пілот, purpose 2001 символ, некоректні id і state. Гейти тут не запускаються.",
+      "data": "Вікно польоту завжди 60 хвилин."
+    },
+    "08 Flight requests — validate & submit": {
+      "checks": "validate і submit: успішний прохід гейтів, висота на межі стелі зони, провал гейта ZONE через висоту, повторний submit, невідомий id. Провали гейтів PILOT, AIRCRAFT і TIME_WINDOW не перевіряються.",
+      "data": "Вікно завжди 60 хвилин, початок не раніше ніж за 7 годин; зона без curfew."
+    },
+    "09 Reviewer — approve & reject": {
+      "checks": "approve і reject заявки в UNDER_REVIEW, повторне рішення, рішення по чернетці, запит без X-Reviewer-Id, reject без note, невідомий id.",
+      "data": "Заявки створюються з вікном 60 хвилин і проходять усі гейти."
+    },
+    "10 Reviewer — cross-operator reads": {
+      "checks": "Рецензент читає чужі профіль, пілота, літак, заявки і списки; validate чужої чернетки.",
+      "data": "Заявки створюються з вікном 60 хвилин і проходять усі гейти."
+    },
+    "11 Unauthenticated access": {
+      "checks": "Без логіна захищені ендпоінти відповідають 401, список зон доступний.",
+      "data": "Одна чернетка з вікном 60 хвилин."
+    },
+    "12 Flight requests — cancel": {
+      "checks": "cancel з DRAFT, UNDER_REVIEW і APPROVED; повторний cancel; cancel відхиленої заявки; невідомий id. Дедлайн скасування не перевіряється.",
+      "data": "Вікно завжди 60 хвилин, початок не раніше ніж за 7 годин."
+    },
+    "13 Cross-operator access": {
+      "checks": "Оператор B не бачить і не змінює дані оператора A (403), у списках чужих даних немає.",
+      "data": "Одна чернетка оператора A з вікном 60 хвилин."
+    }
+  },
+  "files": {
+    "app/api/v1/auth/login/route.ts": ["02 Auth & session"],
+    "app/api/v1/auth/logout/route.ts": ["02 Auth & session"],
+    "app/api/v1/auth/me/route.ts": ["02 Auth & session"],
+    "app/api/v1/operators/route.ts": ["02 Auth & session", "03 Operators"],
+    "app/api/v1/operators/[id]/route.ts": ["03 Operators"],
+    "app/api/v1/pilots/route.ts": ["04 Pilots"],
+    "app/api/v1/pilots/[id]/route.ts": ["04 Pilots"],
+    "app/api/v1/aircraft/route.ts": ["05 Aircraft"],
+    "app/api/v1/aircraft/[id]/route.ts": ["05 Aircraft"],
+    "app/api/v1/zones/route.ts": ["06 Zones"],
+    "app/api/v1/zones/[code]/route.ts": ["06 Zones"],
+    "app/api/v1/flight-requests/route.ts": ["07 Flight requests — create, read, list"],
+    "app/api/v1/flight-requests/[id]/route.ts": ["07 Flight requests — create, read, list"],
+    "app/api/v1/flight-requests/[id]/validate/route.ts": ["08 Flight requests — validate & submit"],
+    "app/api/v1/flight-requests/[id]/submit/route.ts": ["08 Flight requests — validate & submit"],
+    "app/api/v1/flight-requests/[id]/approve/route.ts": ["09 Reviewer — approve & reject"],
+    "app/api/v1/flight-requests/[id]/reject/route.ts": ["09 Reviewer — approve & reject"],
+    "app/api/v1/flight-requests/[id]/cancel/route.ts": ["12 Flight requests — cancel"],
+    "lib/gates/pipeline.ts": ["08 Flight requests — validate & submit"],
+    "lib/gates/pilot-gate.ts": ["08 Flight requests — validate & submit"],
+    "lib/gates/aircraft-gate.ts": ["08 Flight requests — validate & submit"],
+    "lib/gates/zone-gate.ts": ["08 Flight requests — validate & submit"],
+    "lib/gates/time-window-gate.ts": ["08 Flight requests — validate & submit"],
+    "lib/curfew.ts": ["08 Flight requests — validate & submit"],
+    "lib/derived.ts": ["04 Pilots", "05 Aircraft", "08 Flight requests — validate & submit"],
+    "lib/gate-context.ts": ["07 Flight requests — create, read, list", "08 Flight requests — validate & submit"],
+    "lib/flight-requests.ts": ["07 Flight requests — create, read, list", "08 Flight requests — validate & submit", "09 Reviewer — approve & reject", "12 Flight requests — cancel"],
+    "lib/state-machine.ts": ["08 Flight requests — validate & submit", "09 Reviewer — approve & reject", "12 Flight requests — cancel"],
+    "lib/auth.ts": ["02 Auth & session", "10 Reviewer — cross-operator reads", "11 Unauthenticated access", "13 Cross-operator access"],
+    "lib/http.ts": ["*"],
+    "lib/validation.ts": ["*"],
+    "lib/supabase-admin.ts": ["*"],
+    "lib/supabase-server.ts": ["*"]
+  }
 }

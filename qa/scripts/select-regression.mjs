@@ -1,10 +1,15 @@
+// stdin: змінені файли, по одному в рядку. stdout: папки колекції з карти.
+// "*" у карті означає всі папки: файл використовує майже весь API.
 import { readFileSync } from 'node:fs'
 
-const map = JSON.parse(readFileSync('qa/regression-map.json', 'utf8'))
+const { files, folders } = JSON.parse(readFileSync('qa/regression-map.json', 'utf8'))
 const changed = readFileSync(0, 'utf8').split('\n').filter(Boolean)
 
-const folders = new Set()
+const selected = new Set()
 for (const file of changed) {
-  for (const folder of map[file] ?? []) folders.add(folder)
+  for (const folder of files[file] ?? []) {
+    if (folder === '*') Object.keys(folders).forEach((name) => selected.add(name))
+    else selected.add(folder)
+  }
 }
-console.log([...folders].join('\n'))
+if (selected.size) console.log([...selected].join('\n'))
